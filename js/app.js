@@ -6,6 +6,13 @@ const IntempoApp = (() => {
   const RECENT = "intempo.recent.v1";
   const MOODS = ["설렘", "그리움", "도시의 밤", "따뜻한 밤", "잔잔함", "떠나는 아침", "몽환", "깊은 밤"];
   const GENRES = ["Pop", "Jazz", "R&B", "Ballad", "Synth-pop"];
+  const KEYS = ["C", "G", "D", "A", "F", "Am", "Em"];
+  const VOICES = [
+    ["airy", "부드러운"],
+    ["warm", "따뜻한"],
+    ["bright", "밝은"],
+    ["raspy", "거친"],
+  ];
   const FILTERS = ["전체", "밤", "비", "설렘", "jazz", "아침", "도시"];
   const MOOD_ENGINE = {
     설렘: "bright", 그리움: "nostalgic", "도시의 밤": "energetic", "따뜻한 밤": "chill",
@@ -249,10 +256,11 @@ const IntempoApp = (() => {
       <div>
         <p class="kicker">${d.mode === "ai" ? "AI와 함께" : "직접 쓰기"}</p>
         <h1>${esc(d.title || "제목 없는 곡")}</h1>
-        <p class="lede">${esc(d.mood)} · ${esc(d.genre)}. 줄을 고친 뒤 문법과 맥락을 봅니다.</p>
+        <p class="lede">${esc(d.mood)} · ${esc(d.genre)}. 가사를 다 쓰면 문법과 맥락을 보거나, 바로 작곡으로 넘어갑니다.</p>
         <textarea data-draft="lyrics" aria-label="가사">${esc(d.lyrics)}</textarea>
         <div class="row" style="margin-top:12px">
           <button type="button" class="btn" data-act="review">문법과 맥락 보기</button>
+          <button type="button" class="btn" data-act="to-compose">작곡하기</button>
           <button type="button" class="ghost" data-act="regen">다른 가사</button>
           <button type="button" class="ghost" data-act="go" data-view="create">설정으로</button>
         </div>
@@ -293,12 +301,49 @@ const IntempoApp = (() => {
         <div class="field-block"><span class="label">고친 가사</span><div class="fixed-line">${esc(model.polished || "가사가 비어 있습니다")}</div></div>
         <div class="row">
           <button type="button" class="ghost" data-act="back-write">다시 고치기</button>
-          <button type="button" class="btn" data-act="save">내 프로젝트에 저장</button>
+          <button type="button" class="btn" data-act="to-compose">작곡하기</button>
+          <button type="button" class="ghost" data-act="save">내 프로젝트에 저장</button>
         </div>
       </div>
       <aside>
         <article class="card"><h2 style="font-size:20px">문법</h2>${grammar}${more}</article>
         <article class="card" style="margin-top:12px"><h2 style="font-size:20px">맥락</h2><p>${esc(model.context)}</p></article>
+      </aside>
+    </section>`;
+  }
+  function musicDefaults(genre) {
+    return {
+      key: genre === "Ballad" ? "Am" : genre === "Jazz" ? "F" : "C",
+      bpm: genre === "Ballad" ? 76 : genre === "Synth-pop" ? 118 : genre === "Jazz" ? 94 : 102,
+    };
+  }
+  function ensureMusic(draft) {
+    const base = musicDefaults(draft.genre);
+    if (!draft.key) draft.key = base.key;
+    if (!draft.bpm) draft.bpm = base.bpm;
+    if (!draft.vocal || !draft.vocal.texture) draft.vocal = { gender: "female", texture: "airy", tone: "soft" };
+  }
+  function renderCompose() {
+    const d = S.draft;
+    ensureMusic(d);
+    const voice = d.vocal.texture;
+    return `<section class="work">
+      <div>
+        <p class="kicker">작곡</p>
+        <h1>${esc(d.title || "제목 없는 곡")}</h1>
+        <p class="lede">고친 가사로 키, 템포, 목소리 결을 정하면 멜로디와 반주가 붙습니다.</p>
+        <div class="field-block"><span class="label">장르</span><div class="chips">${GENRES.map((name) => chip("genre", name, d.genre)).join("")}</div></div>
+        <div class="field-block"><span class="label">키</span><div class="chips">${KEYS.map((name) => chip("key", name, d.key)).join("")}</div></div>
+        <div class="field-block"><label for="bpm">템포</label><input id="bpm" class="field" type="number" min="60" max="180" step="1" data-draft="bpm" value="${esc(d.bpm)}" /></div>
+        <div class="field-block"><span class="label">목소리</span><div class="chips">${VOICES.map(([id, label]) => `<button type="button" class="chip${voice === id ? " on" : ""}" data-act="vocal" data-value="${id}" aria-pressed="${voice === id}">${label}</button>`).join("")}</div></div>
+        <div class="row">
+          <button type="button" class="ghost" data-act="go" data-view="review">가사로</button>
+          <button type="button" class="btn" data-act="make-song">멜로디와 반주 만들기</button>
+        </div>
+      </div>
+      <aside class="card">
+        <canvas class="cover-lg" data-cover="draft" width="640" height="640"></canvas>
+        <p class="fixed-line" style="margin-top:12px">${esc(d.lyrics || "")}</p>
       </aside>
     </section>`;
   }
@@ -360,7 +405,7 @@ const IntempoApp = (() => {
     </section>`;
   }
   function render() {
-    const views = { browse: renderBrowse, search: renderSearch, create: renderCreate, write: renderWrite, review: renderReview, projects: renderProjects, detail: renderDetail, profile: renderProfile };
+    const views = { browse: renderBrowse, search: renderSearch, create: renderCreate, write: renderWrite, review: renderReview, compose: renderCompose, projects: renderProjects, detail: renderDetail, profile: renderProfile };
     document.getElementById("main").innerHTML = (views[S.view] || renderBrowse)();
     markNav();
     paintCovers();
@@ -432,11 +477,13 @@ const IntempoApp = (() => {
     d.lyrics = IntempoLyrics.SECTIONS.map(([id]) => gen.sections[id]).filter((text) => text && text.trim()).join("\n");
     if (!String(d.title || "").trim()) d.title = gen.title;
   }
-  function saveSong() {
+  function saveSong(message) {
     readDraft();
     const model = reviewModel();
     const d = S.draft;
     const lyrics = model.polished || d.lyrics;
+    ensureMusic(d);
+    d.bpm = Math.round(Number(d.bpm) || musicDefaults(d.genre).bpm);
     const existing = d.id ? mine().find((item) => item.id === d.id) : null;
     const next = Object.assign(existing || {}, {
       id: (existing && existing.id) || uid(),
@@ -452,12 +499,15 @@ const IntempoApp = (() => {
       plays: existing ? existing.plays || 0 : 0,
       createdAt: existing ? existing.createdAt : Date.now(),
       mode: d.mode,
+      key: d.key,
+      bpm: d.bpm,
+      vocal: d.vocal,
       melodySeed: d.melodySeed || (hash(d.title + d.mood) % 8000) + 1,
     });
     if (!existing) S.projects.unshift(next);
     saveProjects();
     S.current = next;
-    toast("내 프로젝트에 저장했습니다");
+    toast(message || "내 프로젝트에 저장했습니다");
     go("detail");
   }
   function playSong(item, from) {
@@ -621,6 +671,30 @@ const IntempoApp = (() => {
       try { fillFromAI(); render(); } catch (err) { toast("다른 가사를 만들지 못했습니다"); }
     }
     if (act === "review") { readDraft(); go("review"); }
+    if (act === "to-compose") {
+      readDraft();
+      const model = reviewModel();
+      const lyrics = model.polished || (S.draft && S.draft.lyrics) || "";
+      if (!linesOf(lyrics).length) { toast("가사를 먼저 적어 주세요"); return; }
+      S.draft.lyrics = lyrics;
+      S.draft.sections = null;
+      ensureMusic(S.draft);
+      go("compose");
+    }
+    if (act === "vocal" && S.draft) {
+      readDraft();
+      ensureMusic(S.draft);
+      S.draft.vocal = Object.assign({}, S.draft.vocal, { texture: btn.dataset.value });
+      render();
+    }
+    if (act === "make-song") {
+      readDraft();
+      const bpm = Number(S.draft.bpm);
+      if (!(bpm >= 60 && bpm <= 180)) { toast("템포는 60에서 180 사이로 적어 주세요"); return; }
+      S.draft.bpm = Math.round(bpm);
+      saveSong("멜로디와 반주를 만들고 저장했습니다");
+      playSong(S.current);
+    }
     if (act === "back-write") {
       const model = reviewModel();
       if (model.polished) S.draft.lyrics = model.polished;
