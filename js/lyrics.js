@@ -712,7 +712,7 @@ const IntempoLyrics = (() => {
   }
   function detectTense(text) {
     const t = String(text || "").toLowerCase();
-    const pastCue = /\b(yesterday|last night|last week|last year|last time|ago|back then|used to|that night|that day|this morning)\b/.test(t);
+    const pastCue = /\b(yesterday|last night|last week|last year|last time|ago|back then|that night|that day|this morning)\b/.test(t);
     const presCue = /\b(right now|every day|everyday|these days|today|tonight|now)\b/.test(t);
     if (pastCue && !presCue) return "past";
     if (presCue && !pastCue) return "present";
@@ -902,7 +902,7 @@ const IntempoLyrics = (() => {
   }
   function timeCue(line) {
     const t = String(line || "").toLowerCase();
-    const past = /\b(yesterday|last night|last week|last year|last time|ago|back then|used to|that night|that day|this morning)\b/.test(t);
+    const past = /\b(yesterday|last night|last week|last year|last time|ago|back then|that night|that day|this morning)\b/.test(t);
     const present = /\b(right now|every day|everyday|these days|today|tonight|now)\b/.test(t);
     if (past && !present) return "past";
     if (present && !past) return "present";
@@ -995,6 +995,10 @@ const IntempoLyrics = (() => {
       [/\bexplain\s+me\b/gi, "tell me"],
       [/\b(kind|type|sort|piece|bit|lot)\s+(on|in|at)\b/gi, "$1 of"],
       [/\btell me your mind\b/gi, "tell me what's on your mind"],
+      [/(^|[.!?]\s+|,\s+)(?:use|used)\s+to\b/gi, (_, lead) => {
+        if (activeNotes) activeNotes.push("used to 앞에는 주어가 필요합니다. 주어가 없으면 I를 씁니다.");
+        return lead + "I used to";
+      }],
     ];
     fixes.forEach(([re, to]) => {
       s = s.replace(re, to);
