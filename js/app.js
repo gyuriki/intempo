@@ -372,7 +372,7 @@ const IntempoApp = (() => {
         <canvas class="cover-lg" data-cover="${esc(item.id)}" width="640" height="640"></canvas>
         <div class="row" style="margin-top:12px">
           <button type="button" class="btn" data-act="play" data-id="${esc(item.id)}">재생</button>
-          <p class="muted">앞부분은 반주이고, 이어서 목소리가 가사를 음정에 맞춰 부릅니다.</p>
+          <p class="muted">반주가 끊기지 않고 이어지고, 가사 한 줄을 사람 목소리로 부릅니다.</p>
           <button type="button" class="ghost" data-act="layer" data-layer="inst">반주</button>
           <button type="button" class="ghost" data-act="layer" data-layer="vocal">가이드</button>
         </div>
@@ -513,6 +513,7 @@ const IntempoApp = (() => {
   }
   function playSong(item, from) {
     if (!item) return;
+    if (!from) S.layer = "all";
     S.current = item;
     const engine = engineOf(item);
     S.arrangement = IntempoMusic.build(engine);

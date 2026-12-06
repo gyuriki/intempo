@@ -85,6 +85,33 @@ const IntempoAudio = (() => {
     osc.stop(time + dur + 0.06);
     return osc;
   }
+  function held(context, dest, time, freq, dur, type, peak, filterFreq) {
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    gain.connect(dest);
+    const attack = Math.min(0.05, Math.max(0.02, dur * 0.12));
+    const release = Math.min(0.12, Math.max(0.04, dur * 0.18));
+    const level = Math.max(0.001, peak);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime(level, time + attack);
+    const releaseAt = time + Math.max(attack + 0.03, dur - release);
+    gain.gain.setValueAtTime(level * 0.9, releaseAt);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(40, freq), time);
+    if (filterFreq) {
+      const filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(filterFreq, time);
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+    osc.start(time);
+    osc.stop(time + dur + 0.05);
+    return osc;
+  }
   function kick(context, dest, time, mul) {
     const osc = context.createOscillator();
     const gain = context.createGain();
@@ -136,52 +163,27 @@ const IntempoAudio = (() => {
       const dur = Math.max(0.12, note.dur - Math.max(0, from - note.time));
       const t = startOf(Math.max(note.time, from));
       const freq = midiHz(note.midi);
-      made.push(tone(context, graph.bass, t, freq, dur, "sine", genre === "ballad" ? 0.26 : 0.22, 280, 0));
-      made.push(tone(context, graph.bass, t, freq * 2, dur * 0.8, "triangle", 0.05, 500, 0));
+      made.push(held(context, graph.bass, t, freq, dur, "sine", genre === "ballad" ? 0.24 : 0.2, 280));
+      made.push(held(context, graph.bass, t, freq * 2, dur * 0.92, "triangle", 0.045, 520));
     });
     const beat = arrangement.beat || 0.5;
     arrangement.chords.forEach((chord) => {
       if (chord.time + chord.dur < from) return;
-      const hold = Math.max(0.2, chord.dur * 0.9 - Math.max(0, from - chord.time));
+      const hold = Math.max(0.3, chord.dur + 0.12 - Math.max(0, from - chord.time));
       const padAt = startOf(Math.max(chord.time, from));
       chord.tones.forEach((midi, index) => {
-        made.push(tone(context, graph.pad, padAt, midiHz(midi), hold, "sine", index === 0 ? 0.045 : 0.028, 900, 0));
+        made.push(held(context, graph.pad, padAt, midiHz(midi), hold, "sine", index === 0 ? 0.1 : 0.06, 1600));
       });
-      const strums = genre === "ballad" ? [0, 2] : genre === "jazz" ? [0, 1.5, 3] : [0, 1, 2, 3];
-      strums.forEach((step, index) => {
+      [0, 2].forEach((step) => {
         const at = chord.time + step * beat;
         if (at < from || at > chord.time + chord.dur - 0.05) return;
-        const peak = index % 2 === 0 ? 0.1 : 0.055;
         chord.tones.forEach((midi, toneIndex) => {
-          piano(context, graph.pad, startOf(at), midiHz(midi), Math.min(beat * 1.7, 1.15), peak * (toneIndex === 0 ? 1 : 0.72), made);
+          piano(context, graph.pad, startOf(at), midiHz(midi), Math.min(beat * 2, 1.4), (toneIndex === 0 ? 0.07 : 0.04), made);
         });
       });
     });
-    arrangement.melody.forEach((note) => {
-      if (note.time + note.dur < from) return;
-      const dur = Math.max(0.16, note.dur - Math.max(0, from - note.time));
-      const t = startOf(Math.max(note.time, from));
-      const midi = IntempoMusic.voiceMidi(note.midi, vocal);
-      sing(context, graph.melody, t, midiHz(midi), dur, note.word || "", vocal, made);
-    });
+    singPhrases(context, graph.melody, arrangement, vocal, when, from, made);
     return made;
-  }
-  const VOWEL = {
-    a: [{ hz: 730, q: 6, gain: 1 }, { hz: 1090, q: 8, gain: 0.55 }, { hz: 2440, q: 8, gain: 0.22 }],
-    e: [{ hz: 530, q: 7, gain: 0.85 }, { hz: 1840, q: 9, gain: 0.7 }, { hz: 2480, q: 8, gain: 0.25 }],
-    i: [{ hz: 270, q: 8, gain: 0.7 }, { hz: 2290, q: 10, gain: 0.85 }, { hz: 3010, q: 8, gain: 0.28 }],
-    o: [{ hz: 570, q: 6, gain: 1 }, { hz: 840, q: 8, gain: 0.45 }, { hz: 2410, q: 7, gain: 0.16 }],
-    u: [{ hz: 300, q: 7, gain: 0.9 }, { hz: 870, q: 8, gain: 0.35 }, { hz: 2240, q: 7, gain: 0.12 }],
-  };
-  function vowelOf(word) {
-    const w = String(word || "").toLowerCase();
-    if (/oo|ou|ue|ew/.test(w)) return "u";
-    if (/ee|ea|ie|ey|y$/.test(w)) return "i";
-    if (/ai|ay|ei|ey/.test(w)) return "e";
-    if (/oa|ow|oe/.test(w)) return "o";
-    const found = w.match(/[aeiou]/g);
-    if (!found) return "a";
-    return found[Math.min(1, found.length - 1)];
   }
   function piano(context, dest, time, freq, dur, peak, made) {
     [[1, 1], [2, 0.28], [3.01, 0.12]].forEach(([partial, amp]) => {
@@ -201,85 +203,127 @@ const IntempoAudio = (() => {
       made.push(osc);
     });
   }
-  function sing(context, dest, time, freq, dur, word, vocal, made) {
-    const vowel = VOWEL[vowelOf(word)] || VOWEL.a;
-    const formantScale = vocal && vocal.gender === "male" ? 0.86 : 1.08;
-    const bus = context.createGain();
-    const attack = Math.min(0.07, dur * 0.28);
-    const release = Math.min(0.14, dur * 0.35);
-    bus.gain.setValueAtTime(0.0001, time);
-    bus.gain.exponentialRampToValueAtTime(0.9, time + attack);
-    bus.gain.setValueAtTime(0.82, time + Math.max(attack, dur - release));
-    bus.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-    bus.connect(dest);
-    const f0 = Math.max(90, freq);
-    const body = context.createOscillator();
-    body.type = "triangle";
-    body.frequency.setValueAtTime(f0 * Math.pow(2, -0.35 / 12), time);
-    body.frequency.exponentialRampToValueAtTime(f0, time + Math.min(0.08, dur * 0.4));
-    const lfo = context.createOscillator();
-    const depth = context.createGain();
-    lfo.frequency.value = vocal && vocal.tone === "powerful" ? 5.4 : 4.8;
-    depth.gain.value = f0 * 0.018;
-    lfo.connect(depth);
-    depth.connect(body.frequency);
-    lfo.start(time);
-    lfo.stop(time + dur + 0.04);
-    made.push(lfo);
-    const bodyGain = context.createGain();
-    bodyGain.gain.value = 0.72;
-    body.connect(bodyGain);
-    vowel.forEach((formant) => {
-      const filter = context.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.setValueAtTime(formant.hz * formantScale, time);
-      filter.Q.value = formant.q;
-      const gain = context.createGain();
-      gain.gain.value = formant.gain;
-      bodyGain.connect(filter);
-      filter.connect(gain);
-      gain.connect(bus);
+  function holdGain(gain, t0, t1, peak) {
+    const span = Math.max(0.12, t1 - t0);
+    const attack = Math.min(0.05, span * 0.2);
+    const release = Math.min(0.09, span * 0.25);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+    const holdAt = t1 - release;
+    if (holdAt > t0 + attack + 0.02) gain.gain.setValueAtTime(peak * 0.92, holdAt);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + span);
+  }
+  function singPhrases(context, dest, arrangement, vocal, when, from, made) {
+    const notes = (arrangement.melody || []).filter((note) => note.time + note.dur >= from);
+    const phrases = [];
+    notes.forEach((note) => {
+      const prev = phrases[phrases.length - 1];
+      const last = prev && prev[prev.length - 1];
+      if (!last || note.time > last.time + last.dur + 0.08) phrases.push([note]);
+      else prev.push(note);
     });
-    const air = context.createBufferSource();
-    air.buffer = noise(context);
-    const airFilter = context.createBiquadFilter();
-    airFilter.type = "bandpass";
-    airFilter.frequency.value = vowel[0].hz * formantScale;
-    airFilter.Q.value = 2.2;
-    const airGain = context.createGain();
-    airGain.gain.setValueAtTime(0.0001, time);
-    airGain.gain.exponentialRampToValueAtTime(0.04, time + attack);
-    airGain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-    air.connect(airFilter);
-    airFilter.connect(airGain);
-    airGain.connect(bus);
-    air.start(time, Math.random() * 0.3);
-    air.stop(time + dur);
-    made.push(air);
-    if (/^[bcdfghjklmnpqrstvwxyz]/i.test(word)) {
-      const burst = context.createBufferSource();
-      burst.buffer = noise(context);
-      const burstFilter = context.createBiquadFilter();
-      burstFilter.type = /[szfh]/i.test(word[0]) ? "highpass" : "bandpass";
-      burstFilter.frequency.value = /[szfh]/i.test(word[0]) ? 3200 : 1400;
-      const burstGain = context.createGain();
-      burstGain.gain.setValueAtTime(0.12, time);
-      burstGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
-      burst.connect(burstFilter);
-      burstFilter.connect(burstGain);
-      burstGain.connect(bus);
-      burst.start(time, Math.random() * 0.2);
-      burst.stop(time + 0.06);
-      made.push(burst);
-    }
-    body.start(time);
-    body.stop(time + dur + 0.02);
-    made.push(body);
+    phrases.forEach((phrase) => {
+      const start = Math.max(phrase[0].time, from);
+      const end = phrase[phrase.length - 1].time + phrase[phrase.length - 1].dur;
+      const t0 = when + (start - from);
+      const t1 = when + (end - from);
+      if (t1 <= t0 + 0.05) return;
+      const bus = context.createGain();
+      holdGain(bus, t0, t1, 0.62);
+      bus.connect(dest);
+      const osc = context.createOscillator();
+      const body = context.createOscillator();
+      osc.type = "sawtooth";
+      body.type = "sine";
+      const filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = vocal && vocal.gender === "male" ? 1100 : 1600;
+      filter.Q.value = 0.6;
+      const toneGain = context.createGain();
+      toneGain.gain.value = 0.22;
+      const bodyGain = context.createGain();
+      bodyGain.gain.value = 0.48;
+      osc.connect(filter);
+      filter.connect(toneGain);
+      toneGain.connect(bus);
+      body.connect(bodyGain);
+      bodyGain.connect(bus);
+      const lfo = context.createOscillator();
+      const depth = context.createGain();
+      lfo.frequency.value = 5;
+      const firstMidi = IntempoMusic.voiceMidi(phrase[0].midi, vocal);
+      depth.gain.value = midiHz(firstMidi) * 0.012;
+      lfo.connect(depth);
+      depth.connect(osc.frequency);
+      depth.connect(body.frequency);
+      let lastT = t0;
+      phrase.forEach((note, index) => {
+        const freq = Math.max(80, midiHz(IntempoMusic.voiceMidi(note.midi, vocal)));
+        if (index === 0) {
+          osc.frequency.setValueAtTime(freq, t0);
+          body.frequency.setValueAtTime(freq, t0);
+          return;
+        }
+        const land = Math.max(lastT + 0.04, Math.min(when + (note.time - from) + 0.09, t1 - 0.03));
+        osc.frequency.exponentialRampToValueAtTime(freq, land);
+        body.frequency.exponentialRampToValueAtTime(freq, land);
+        lastT = land;
+      });
+      lfo.start(t0);
+      lfo.stop(t1 + 0.04);
+      osc.start(t0);
+      body.start(t0);
+      osc.stop(t1 + 0.04);
+      body.stop(t1 + 0.04);
+      made.push(lfo, osc, body);
+    });
+  }
+  let talkTimers = [];
+  function stopTalk() {
+    talkTimers.forEach((id) => clearTimeout(id));
+    talkTimers = [];
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  }
+  function pickVoice() {
+    if (!window.speechSynthesis) return null;
+    const list = speechSynthesis.getVoices();
+    return list.find((voice) => /en[-_]US/i.test(voice.lang) && /google|natural|neural|aria|jenny|guy|sonia/i.test(voice.name))
+      || list.find((voice) => /^en/i.test(voice.lang))
+      || list[0]
+      || null;
+  }
+  function speakLines(context, arrangement, vocal, when, from, layer) {
+    stopTalk();
+    if (layer === "inst" || !window.speechSynthesis) return;
+    const voice = pickVoice();
+    (arrangement.lines || []).forEach((line) => {
+      const text = String(line.text || "").trim();
+      if (!text || line.time + line.dur < from) return;
+      const fire = when + (Math.max(line.time, from) - from);
+      const wait = Math.max(0, (fire - context.currentTime) * 1000);
+      const timer = setTimeout(() => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        if (voice) utterance.voice = voice;
+        utterance.lang = voice && voice.lang ? voice.lang : "en-US";
+        const notes = (arrangement.melody || []).filter((note) => note.time >= line.time - 0.05 && note.time < line.time + line.dur);
+        const midi = notes.length ? IntempoMusic.voiceMidi(notes[0].midi, vocal) : 67;
+        utterance.pitch = Math.max(0.6, Math.min(1.7, Math.pow(2, (midi - 64) / 12)));
+        const words = text.split(/\s+/).filter(Boolean).length || 1;
+        const span = Math.max(0.8, line.dur - Math.max(0, from - line.time));
+        utterance.rate = Math.max(0.82, Math.min(1.15, (words * 0.48) / span));
+        utterance.volume = 1;
+        speechSynthesis.cancel();
+        speechSynthesis.resume();
+        speechSynthesis.speak(utterance);
+      }, wait);
+      talkTimers.push(timer);
+    });
   }
   function midiHz(midi) {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
   function stop() {
+    stopTalk();
     nodes.forEach((node) => {
       try { node.stop(); } catch (err) { /* already stopped */ }
     });
@@ -291,12 +335,14 @@ const IntempoAudio = (() => {
     const context = ensure();
     stop();
     const from = Math.max(0, opt.from || 0);
-    const graph = makeGraph(context, opt.layer || "all");
+    const layer = opt.layer || "all";
+    const graph = makeGraph(context, layer);
     analyser = graph.analyser;
     offset = from;
     duration = arrangement.duration;
     startedAt = context.currentTime + 0.06;
     nodes = schedule(context, graph, arrangement, opt.vocal, startedAt, from);
+    speakLines(context, arrangement, opt.vocal, startedAt, from, layer);
     playing = true;
     return duration;
   }

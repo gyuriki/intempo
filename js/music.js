@@ -209,8 +209,8 @@ const IntempoMusic = (() => {
       ];
     }
     return [
-      { beat: 0, dur: 0.85, midi: root },
-      { beat: 2, dur: 0.85, midi: root },
+      { beat: 0, dur: 1.95, midi: root },
+      { beat: 2, dur: 1.95, midi: root },
     ];
   }
   function voiceShift(vocal) {
