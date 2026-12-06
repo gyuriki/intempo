@@ -116,21 +116,10 @@ const IntempoAudio = (() => {
     src.stop(time + dur + 0.02);
     return src;
   }
-  function voiceProfile(vocal) {
-    const texture = (vocal && vocal.texture) || "airy";
-    const toneName = (vocal && vocal.tone) || "soft";
-    return {
-      type: { airy: "sine", warm: "triangle", bright: "square", raspy: "sawtooth" }[texture] || "sine",
-      cutoff: { soft: 1200, neutral: 2200, powerful: 4800 }[toneName] || 1800,
-      scoop: { soft: 0.4, neutral: 0.12, powerful: 0.6 }[toneName] || 0.15,
-      peak: { airy: 0.16, warm: 0.15, bright: 0.075, raspy: 0.06 }[texture] || 0.14,
-    };
-  }
   function schedule(context, graph, arrangement, vocal, when, from) {
     const made = [];
     const genre = arrangement.genre;
     const drumMul = genre === "jazz" ? 0.5 : genre === "ballad" ? 0.62 : 1;
-    const profile = voiceProfile(vocal);
     const startOf = (time) => when + (time - from);
     arrangement.drums.forEach((hit) => {
       if (hit.time < from) return;
@@ -144,38 +133,148 @@ const IntempoAudio = (() => {
     });
     arrangement.bass.forEach((note) => {
       if (note.time + note.dur < from) return;
-      const dur = Math.max(0.08, note.dur - Math.max(0, from - note.time));
+      const dur = Math.max(0.12, note.dur - Math.max(0, from - note.time));
       const t = startOf(Math.max(note.time, from));
-      made.push(tone(context, graph.bass, t, midiHz(note.midi), dur, "triangle", genre === "ballad" ? 0.2 : 0.18));
+      const freq = midiHz(note.midi);
+      made.push(tone(context, graph.bass, t, freq, dur, "sine", genre === "ballad" ? 0.26 : 0.22, 280, 0));
+      made.push(tone(context, graph.bass, t, freq * 2, dur * 0.8, "triangle", 0.05, 500, 0));
     });
+    const beat = arrangement.beat || 0.5;
     arrangement.chords.forEach((chord) => {
       if (chord.time + chord.dur < from) return;
-      const dur = Math.max(0.12, chord.dur * 0.92 - Math.max(0, from - chord.time));
-      const t = startOf(Math.max(chord.time, from));
+      const hold = Math.max(0.2, chord.dur * 0.9 - Math.max(0, from - chord.time));
+      const padAt = startOf(Math.max(chord.time, from));
       chord.tones.forEach((midi, index) => {
-        made.push(tone(context, graph.pad, t, midiHz(midi), dur, "sine", index === 0 ? 0.05 : 0.035));
+        made.push(tone(context, graph.pad, padAt, midiHz(midi), hold, "sine", index === 0 ? 0.045 : 0.028, 900, 0));
+      });
+      const strums = genre === "ballad" ? [0, 2] : genre === "jazz" ? [0, 1.5, 3] : [0, 1, 2, 3];
+      strums.forEach((step, index) => {
+        const at = chord.time + step * beat;
+        if (at < from || at > chord.time + chord.dur - 0.05) return;
+        const peak = index % 2 === 0 ? 0.1 : 0.055;
+        chord.tones.forEach((midi, toneIndex) => {
+          piano(context, graph.pad, startOf(at), midiHz(midi), Math.min(beat * 1.7, 1.15), peak * (toneIndex === 0 ? 1 : 0.72), made);
+        });
       });
     });
     arrangement.melody.forEach((note) => {
       if (note.time + note.dur < from) return;
-      const dur = Math.max(0.09, note.dur - Math.max(0, from - note.time));
+      const dur = Math.max(0.16, note.dur - Math.max(0, from - note.time));
       const t = startOf(Math.max(note.time, from));
       const midi = IntempoMusic.voiceMidi(note.midi, vocal);
-      const osc = tone(context, graph.melody, t, midiHz(midi), dur, profile.type, profile.peak, profile.cutoff, profile.scoop);
-      made.push(osc);
-      if (vocal && vocal.tone === "powerful") {
-        const lfo = context.createOscillator();
-        const depth = context.createGain();
-        lfo.frequency.value = 5.1;
-        depth.gain.value = 7;
-        lfo.connect(depth);
-        depth.connect(osc.frequency);
-        lfo.start(t);
-        lfo.stop(t + dur + 0.05);
-        made.push(lfo);
-      }
+      sing(context, graph.melody, t, midiHz(midi), dur, note.word || "", vocal, made);
     });
     return made;
+  }
+  const VOWEL = {
+    a: [{ hz: 730, q: 6, gain: 1 }, { hz: 1090, q: 8, gain: 0.55 }, { hz: 2440, q: 8, gain: 0.22 }],
+    e: [{ hz: 530, q: 7, gain: 0.85 }, { hz: 1840, q: 9, gain: 0.7 }, { hz: 2480, q: 8, gain: 0.25 }],
+    i: [{ hz: 270, q: 8, gain: 0.7 }, { hz: 2290, q: 10, gain: 0.85 }, { hz: 3010, q: 8, gain: 0.28 }],
+    o: [{ hz: 570, q: 6, gain: 1 }, { hz: 840, q: 8, gain: 0.45 }, { hz: 2410, q: 7, gain: 0.16 }],
+    u: [{ hz: 300, q: 7, gain: 0.9 }, { hz: 870, q: 8, gain: 0.35 }, { hz: 2240, q: 7, gain: 0.12 }],
+  };
+  function vowelOf(word) {
+    const w = String(word || "").toLowerCase();
+    if (/oo|ou|ue|ew/.test(w)) return "u";
+    if (/ee|ea|ie|ey|y$/.test(w)) return "i";
+    if (/ai|ay|ei|ey/.test(w)) return "e";
+    if (/oa|ow|oe/.test(w)) return "o";
+    const found = w.match(/[aeiou]/g);
+    if (!found) return "a";
+    return found[Math.min(1, found.length - 1)];
+  }
+  function piano(context, dest, time, freq, dur, peak, made) {
+    [[1, 1], [2, 0.28], [3.01, 0.12]].forEach(([partial, amp]) => {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(Math.max(40, freq * partial), time);
+      const decay = Math.max(0.18, Math.min(dur, 0.85));
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peak * amp), time + 0.012);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * amp * 0.32), time + 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(time);
+      osc.stop(time + decay + 0.03);
+      made.push(osc);
+    });
+  }
+  function sing(context, dest, time, freq, dur, word, vocal, made) {
+    const vowel = VOWEL[vowelOf(word)] || VOWEL.a;
+    const formantScale = vocal && vocal.gender === "male" ? 0.86 : 1.08;
+    const bus = context.createGain();
+    const attack = Math.min(0.07, dur * 0.28);
+    const release = Math.min(0.14, dur * 0.35);
+    bus.gain.setValueAtTime(0.0001, time);
+    bus.gain.exponentialRampToValueAtTime(0.9, time + attack);
+    bus.gain.setValueAtTime(0.82, time + Math.max(attack, dur - release));
+    bus.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    bus.connect(dest);
+    const f0 = Math.max(90, freq);
+    const body = context.createOscillator();
+    body.type = "triangle";
+    body.frequency.setValueAtTime(f0 * Math.pow(2, -0.35 / 12), time);
+    body.frequency.exponentialRampToValueAtTime(f0, time + Math.min(0.08, dur * 0.4));
+    const lfo = context.createOscillator();
+    const depth = context.createGain();
+    lfo.frequency.value = vocal && vocal.tone === "powerful" ? 5.4 : 4.8;
+    depth.gain.value = f0 * 0.018;
+    lfo.connect(depth);
+    depth.connect(body.frequency);
+    lfo.start(time);
+    lfo.stop(time + dur + 0.04);
+    made.push(lfo);
+    const bodyGain = context.createGain();
+    bodyGain.gain.value = 0.72;
+    body.connect(bodyGain);
+    vowel.forEach((formant) => {
+      const filter = context.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(formant.hz * formantScale, time);
+      filter.Q.value = formant.q;
+      const gain = context.createGain();
+      gain.gain.value = formant.gain;
+      bodyGain.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+    });
+    const air = context.createBufferSource();
+    air.buffer = noise(context);
+    const airFilter = context.createBiquadFilter();
+    airFilter.type = "bandpass";
+    airFilter.frequency.value = vowel[0].hz * formantScale;
+    airFilter.Q.value = 2.2;
+    const airGain = context.createGain();
+    airGain.gain.setValueAtTime(0.0001, time);
+    airGain.gain.exponentialRampToValueAtTime(0.04, time + attack);
+    airGain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    air.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(bus);
+    air.start(time, Math.random() * 0.3);
+    air.stop(time + dur);
+    made.push(air);
+    if (/^[bcdfghjklmnpqrstvwxyz]/i.test(word)) {
+      const burst = context.createBufferSource();
+      burst.buffer = noise(context);
+      const burstFilter = context.createBiquadFilter();
+      burstFilter.type = /[szfh]/i.test(word[0]) ? "highpass" : "bandpass";
+      burstFilter.frequency.value = /[szfh]/i.test(word[0]) ? 3200 : 1400;
+      const burstGain = context.createGain();
+      burstGain.gain.setValueAtTime(0.12, time);
+      burstGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
+      burst.connect(burstFilter);
+      burstFilter.connect(burstGain);
+      burstGain.connect(bus);
+      burst.start(time, Math.random() * 0.2);
+      burst.stop(time + 0.06);
+      made.push(burst);
+    }
+    body.start(time);
+    body.stop(time + dur + 0.02);
+    made.push(body);
   }
   function midiHz(midi) {
     return 440 * Math.pow(2, (midi - 69) / 12);

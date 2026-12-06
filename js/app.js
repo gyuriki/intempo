@@ -331,7 +331,7 @@ const IntempoApp = (() => {
       <div>
         <p class="kicker">작곡</p>
         <h1>${esc(d.title || "제목 없는 곡")}</h1>
-        <p class="lede">고친 가사로 키, 템포, 목소리 결을 정하면 멜로디와 반주가 붙습니다.</p>
+        <p class="lede">가사에 맞춰 반주를 먼저 깔고, 그 위에 목소리가 단어를 노래로 부릅니다.</p>
         <div class="field-block"><span class="label">장르</span><div class="chips">${GENRES.map((name) => chip("genre", name, d.genre)).join("")}</div></div>
         <div class="field-block"><span class="label">키</span><div class="chips">${KEYS.map((name) => chip("key", name, d.key)).join("")}</div></div>
         <div class="field-block"><label for="bpm">템포</label><input id="bpm" class="field" type="number" min="60" max="180" step="1" data-draft="bpm" value="${esc(d.bpm)}" /></div>
@@ -372,6 +372,7 @@ const IntempoApp = (() => {
         <canvas class="cover-lg" data-cover="${esc(item.id)}" width="640" height="640"></canvas>
         <div class="row" style="margin-top:12px">
           <button type="button" class="btn" data-act="play" data-id="${esc(item.id)}">재생</button>
+          <p class="muted">앞부분은 반주이고, 이어서 목소리가 가사를 음정에 맞춰 부릅니다.</p>
           <button type="button" class="ghost" data-act="layer" data-layer="inst">반주</button>
           <button type="button" class="ghost" data-act="layer" data-layer="vocal">가이드</button>
         </div>

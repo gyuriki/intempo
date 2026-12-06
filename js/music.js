@@ -266,14 +266,16 @@ const IntempoMusic = (() => {
           const lineDur = dur * (weights[index] / total);
           const words = line.split(/\s+/).filter(Boolean);
           const step = lineDur / words.length;
-          words.forEach((_, wordIndex) => {
-            const degree = shape[motifIndex % shape.length];
-            motifIndex += 1;
+          words.forEach((word, wordIndex) => {
+            const last = wordIndex === words.length - 1;
+            const degree = last ? 0 : shape[motifIndex % shape.length];
+            if (!last) motifIndex += 1;
             melody.push({
               time: cursor + wordIndex * step,
-              dur: Math.max(0.12, step * 0.88),
+              dur: Math.max(0.2, last ? step * 0.98 : step * 0.92),
               midi: degreeMidi(key, scale, degree, 4),
               section: part.id,
+              word,
             });
           });
           lines.push({
